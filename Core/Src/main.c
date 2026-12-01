@@ -87,8 +87,21 @@ int main(void)
      is pressed (Requirement 4). A timeout window measured from this point,
      or a flag left behind by the application, are both reasonable options. */
 
-  if(!check_usb_boot_window()){
+  if(check_usb_boot_window()){ // If the USB boot window has expired, reset the system
     NVIC_SystemReset();
+  }
+
+  uint32_t image_size;
+  uint32_t size_start = HAL_GetTick();
+
+  while(!CDC_GetFirmwareSize(&image_size)){
+    if((HAL_GetTick() - size_start) > 5000U){
+      Error_Handler();
+    }
+  }
+
+  if(image_size == 0U || image_size > 0xF0000U){
+    Error_Handler();
   }
 
   while (1)
@@ -101,7 +114,6 @@ int main(void)
        programming directly from within that callback instead. Either way,
        figure out how you'll recognize when the full image has arrived. */
 
-    
 
 
     /* TODO (Requirement 2): Once you have erased the application's flash
@@ -289,7 +301,7 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
   while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){ // Wait for USB device to be configured
     if((HAL_GetTick() - current_time) >= ENUM_TIMEOUT_MS){
       usb_cdc_clean_and_disconnect();
-      return false;
+      return true;
     }
   }
   
@@ -308,12 +320,12 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
         }
       }
       
-      return true;
+      return false;
     }
   }
 
   usb_cdc_clean_and_disconnect();
-  return false;
+  return true;
 
 }
 

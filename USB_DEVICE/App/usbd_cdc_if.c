@@ -33,8 +33,11 @@
 /* Private variables ---------------------------------------------------------*/
 static uint32_t sync_shift;
 static volatile uint32_t sync_seen;
+static volatile uint32_t firmware_size;
 static uint8_t ack_buffer[] = {0xAC, 0x4B};
 static volatile uint8_t ack_complete;
+static volatile uint8_t size_ready;
+static uint8_t size_bytes_recieved;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -136,6 +139,7 @@ void CDC_ResetSync(void);
 uint8_t CDC_CheckSync(void);
 uint8_t CDC_SendACK(void);
 uint8_t CDC_ACKComplete(void);
+uint8_t CDC_GetFirmwareSize(uint32_t *size);
 
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
@@ -270,9 +274,18 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
   for(uint32_t i = 0; i < *Len; i++){ // Shift in each received byte to check for sync magic
-    sync_shift = (sync_shift << 8) | Buf[i];
-    if(sync_shift == SYNC_MAGIC){
-      sync_seen = 1;
+    if(!sync_seen){
+      sync_shift = (sync_shift << 8) | Buf[i];
+      if(sync_shift == SYNC_MAGIC){
+        sync_seen = 1U;
+      }
+    } else if(size_bytes_recieved < 4U){
+      firmware_size |= ((uint32_t)Buf[i] << (8U * size_bytes_recieved));
+      size_bytes_recieved++;
+
+      if(size_bytes_recieved == 4U){
+        size_ready = 1U;
+      }
     }
   }
 
@@ -338,6 +351,9 @@ void CDC_ResetSync(void) // Resets the sync state and shift register
 {
   sync_shift = 0;
   sync_seen = 0;
+  firmware_size = 0U;
+  size_ready = 0U;
+  size_bytes_recieved = 0U;
 }
 
 uint8_t CDC_CheckSync(void) // Returns whether the sync magic has been seen
@@ -354,6 +370,15 @@ uint8_t CDC_SendACK(void) // Sends the ACK packet over USB CDC
 uint8_t CDC_ACKComplete(void) // Returns whether the ACK transmission is complete
 {
   return ack_complete;
+}
+
+uint8_t CDC_GetFirmwareSize(uint32_t *size)
+{
+  if(!size_ready){
+    return 0U;
+  }
+  *size = firmware_size;
+  return 1U;
 }
 
 

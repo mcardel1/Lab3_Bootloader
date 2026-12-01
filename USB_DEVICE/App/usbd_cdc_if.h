@@ -113,6 +113,7 @@ void CDC_ResetSync(void);
 uint8_t CDC_CheckSync(void);
 uint8_t CDC_SendACK(void);
 uint8_t CDC_ACKComplete(void);
+uint8_t CDC_GetFirmwareSize(uint32_t *size);
 
 /* USER CODE END EXPORTED_FUNCTIONS */
 
