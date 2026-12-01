@@ -33,6 +33,8 @@
 /* Private variables ---------------------------------------------------------*/
 static uint32_t sync_shift;
 static volatile uint32_t sync_seen;
+static uint8_t ack_buffer[] = {0xAC, 0x4B};
+static volatile uint8_t ack_complete;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -132,6 +134,8 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *pbuf, uint32_t *Len, uint8_t epnum);
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_DECLARATION */
 void CDC_ResetSync(void);
 uint8_t CDC_CheckSync(void);
+uint8_t CDC_SendACK(void);
+uint8_t CDC_ACKComplete(void);
 
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
@@ -322,6 +326,9 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
   UNUSED(Buf);
   UNUSED(Len);
   UNUSED(epnum);
+  if(Buf == ack_buffer){
+    ack_complete = 1U;
+  }
   /* USER CODE END 13 */
   return result;
 }
@@ -336,6 +343,17 @@ void CDC_ResetSync(void) // Resets the sync state and shift register
 uint8_t CDC_CheckSync(void) // Returns whether the sync magic has been seen
 {
   return sync_seen;
+}
+
+uint8_t CDC_SendACK(void) // Sends the ACK packet over USB CDC
+{
+  ack_complete = 0;
+  return CDC_Transmit_FS(ack_buffer, sizeof(ack_buffer));
+}
+
+uint8_t CDC_ACKComplete(void) // Returns whether the ACK transmission is complete
+{
+  return ack_complete;
 }
 
 

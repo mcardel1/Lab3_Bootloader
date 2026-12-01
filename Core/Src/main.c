@@ -23,6 +23,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "usbd_cdc_if.h"
+#include <stdbool.h>
+#include "usbd_core.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,6 +49,7 @@
 UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
+extern USBD_HandleTypeDef hUsbDeviceFS;
 
 /* USER CODE END PV */
 
@@ -76,7 +79,6 @@ int main(void)
   SystemClock_Config();
   MX_GPIO_Init();
   CDC_ResetSync();
-  CDC_CheckSync();
   MX_USB_DEVICE_Init();   /* Starts USB enumeration - your laptop will show a new
                               virtual COM port once this call returns. */
 
@@ -270,10 +272,8 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 void usb_cdc_clean_and_disconnect(void) // Cleans up and disconnects the USB CDC interface
 {
-  USBD_Stop(&hUsbDeviceFS);
   USBD_DeInit(&hUsbDeviceFS);
 
-  HAL_PCD_DevDisconnect(&hpcd_USB_FS);
   HAL_Delay(50);
 
   HAL_NVIC_DisableIRQ(OTG_FS_IRQn);
@@ -294,17 +294,21 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
   }
   
   uint32_t sync_time = HAL_GetTick();
-  uint32_t rx_shift_reg = 0;
-  uint8_t byte;
 
   while((HAL_GetTick() - sync_time) < SYNC_TIMEOUT_MS){ // Wait for sync magic within timeout
     if(CDC_CheckSync()){ 
-      rx_shift_reg = (rx_shift_reg << 8) | byte;
-      if(rx_shift_reg == SYNC_MAGIC){
-        uint8_t ack[] = {0xAC, 0x4B};
-        CDC_Transmit_FS(ack, sizeof(ack));
-        return true;
+      if(CDC_SendACK() != USBD_OK){
+        Error_Handler();
       }
+
+      uint32_t ack_start = HAL_GetTick();
+      while(!CDC_ACKComplete()){
+        if((HAL_GetTick() - ack_start) >= 1000U){
+          Error_Handler();
+        }
+      }
+      
+      return true;
     }
   }
 

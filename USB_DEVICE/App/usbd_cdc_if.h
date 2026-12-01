@@ -111,6 +111,8 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
 /* USER CODE BEGIN EXPORTED_FUNCTIONS */
 void CDC_ResetSync(void);
 uint8_t CDC_CheckSync(void);
+uint8_t CDC_SendACK(void);
+uint8_t CDC_ACKComplete(void);
 
 /* USER CODE END EXPORTED_FUNCTIONS */
 
