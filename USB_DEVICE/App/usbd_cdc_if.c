@@ -31,7 +31,8 @@
 
 /* USER CODE BEGIN PV */
 /* Private variables ---------------------------------------------------------*/
-
+static uint32_t sync_shift;
+static volatile uint32_t sync_seen;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -62,6 +63,7 @@
   */
 
 /* USER CODE BEGIN PRIVATE_DEFINES */
+#define SYNC_MAGIC 0xA5A5A5A5U
 /* USER CODE END PRIVATE_DEFINES */
 
 /**
@@ -128,6 +130,8 @@ static int8_t CDC_Receive_FS(uint8_t* pbuf, uint32_t *Len);
 static int8_t CDC_TransmitCplt_FS(uint8_t *pbuf, uint32_t *Len, uint8_t epnum);
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_DECLARATION */
+void CDC_ResetSync(void);
+uint8_t CDC_CheckSync(void);
 
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
@@ -261,6 +265,13 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  for(uint32_t i = 0; i < *Len; i++){ // Shift in each received byte to check for sync magic
+    sync_shift = (sync_shift << 8) | Buf[i];
+    if(sync_shift == SYNC_MAGIC){
+      sync_seen = 1;
+    }
+  }
+
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);
@@ -316,6 +327,17 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+void CDC_ResetSync(void) // Resets the sync state and shift register
+{
+  sync_shift = 0;
+  sync_seen = 0;
+}
+
+uint8_t CDC_CheckSync(void) // Returns whether the sync magic has been seen
+{
+  return sync_seen;
+}
+
 
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 

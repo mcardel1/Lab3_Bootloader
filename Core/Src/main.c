@@ -22,7 +22,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "usbd_cdc_if.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,8 +47,6 @@
 UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
-extern volatile uint32_t usb_rx_shift_reg;
-extern volatile uint32_t usb_sync_detected;
 
 /* USER CODE END PV */
 
@@ -77,6 +75,8 @@ int main(void)
   HAL_Init();
   SystemClock_Config();
   MX_GPIO_Init();
+  CDC_ResetSync();
+  CDC_CheckSync();
   MX_USB_DEVICE_Init();   /* Starts USB enumeration - your laptop will show a new
                               virtual COM port once this call returns. */
 
@@ -85,8 +85,7 @@ int main(void)
      is pressed (Requirement 4). A timeout window measured from this point,
      or a flag left behind by the application, are both reasonable options. */
 
-  if(check_usb_boot_window()){
-    usb_cdc_clean_and_disconnect();
+  if(!check_usb_boot_window()){
     NVIC_SystemReset();
   }
 
@@ -269,7 +268,8 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void usb_cdc_clean_and_disconnect(void){
+void usb_cdc_clean_and_disconnect(void) // Cleans up and disconnects the USB CDC interface
+{
   USBD_Stop(&hUsbDeviceFS);
   USBD_DeInit(&hUsbDeviceFS);
 
@@ -282,10 +282,11 @@ void usb_cdc_clean_and_disconnect(void){
 
 }
 
-bool check_usb_boot_window(void){
+bool check_usb_boot_window(void) // Checks if the USB boot window is active and waits for sync magic
+{
   uint32_t current_time = HAL_GetTick();
 
-  while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){
+  while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){ // Wait for USB device to be configured
     if((HAL_GetTick() - current_time) >= ENUM_TIMEOUT_MS){
       usb_cdc_clean_and_disconnect();
       return false;
@@ -296,8 +297,8 @@ bool check_usb_boot_window(void){
   uint32_t rx_shift_reg = 0;
   uint8_t byte;
 
-  while((HAL_GetTick() - sync_time) < SYNC_TIMEOUT_MS){
-    if(CDC_Receive_FS(&byte, 1) == USBD_OK){
+  while((HAL_GetTick() - sync_time) < SYNC_TIMEOUT_MS){ // Wait for sync magic within timeout
+    if(CDC_CheckSync()){ 
       rx_shift_reg = (rx_shift_reg << 8) | byte;
       if(rx_shift_reg == SYNC_MAGIC){
         uint8_t ack[] = {0xAC, 0x4B};
