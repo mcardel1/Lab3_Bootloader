@@ -32,6 +32,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define ENUM_TIMEOUT_MS 1200U
+#define SYNC_TIMEOUT_MS 500U
+#define SYNC_MAGIC 0xA5A5A5A5U
 
 /* USER CODE END PD */
 
@@ -44,6 +47,8 @@
 UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
+extern volatile uint32_t usb_rx_shift_reg;
+extern volatile uint32_t usb_sync_detected;
 
 /* USER CODE END PV */
 
@@ -51,7 +56,11 @@ UART_HandleTypeDef hlpuart1;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_LPUART1_UART_Init(void);
+
 /* USER CODE BEGIN PFP */
+void usb_cdc_clean_and_disconnect(void);
+bool check_usb_boot_window(void);
+void run_usb_dfu_state_machine(void);
 
 /* USER CODE END PFP */
 
@@ -77,6 +86,14 @@ int main(void)
      is pressed (Requirement 4). A timeout window measured from this point,
      or a flag left behind by the application, are both reasonable options. */
 
+  if(check_usb_boot_window()){
+    run_usb_dfu_state_machine();
+    usb_cdc_clean_and_disconnect();
+    NVIC_SystemReset();
+  }
+
+     
+
   while (1)
   {
     /* TODO (Requirement 1, continued): Incoming USB bytes do not show up here
@@ -86,6 +103,7 @@ int main(void)
        (for example, a shared buffer and a flag), or do your flash
        programming directly from within that callback instead. Either way,
        figure out how you'll recognize when the full image has arrived. */
+
 
     /* TODO (Requirement 2): Once you have erased the application's flash
        region and accumulated a full aligned double word of incoming bytes,
@@ -253,6 +271,43 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void usb_cdc_clean_and_disconnect(void){
+  USBD_Stop(&hUsbDeviceFS);
+  USBD_DeInit(&hUsbDeviceFS);
+
+  HAL_PCD_DevDisconnect(&hpcd_USB_FS);
+  HAL_Delay(50);
+
+  HAL_NVIC_DisableIRQ(OTG_FS_IRQn);
+  HAL_NVIC_ClearPendingIRQ(OTG_FS_IRQn);
+  __HAL_RCC_USB_OTG_FS_CLK_DISABLE();
+
+}
+
+bool check_usb_boot_window(void){
+  uint32_t current_time = HAL_GetTick();
+
+  MX_USB_DEVICE_Init();
+
+  while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){
+    if(HAL_GetTick() - current_time > USB_BOOT_WINDOW_MS){
+      return false;
+    }
+  }
+  
+  uint32_t sync_time = HAL_GetTick();
+  while((HAL_GetTick() - sync_time) < SYNC_TIME_MS){
+    if(usb_sync_detected){
+      uint8_t ack[] = {0xAC, 0x4B};
+      CDC_Transmit_FS(ack, sizeof(ack));
+      return true;
+    }
+  }
+
+  usb_cdc_clean_and_disconnect();
+  return false;
+
+}
 
 /* USER CODE END 4 */
 
