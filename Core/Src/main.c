@@ -59,6 +59,7 @@ static void MX_GPIO_Init(void);
 static void MX_LPUART1_UART_Init(void);
 
 /* USER CODE BEGIN PFP */
+static void send_response(void);
 void usb_cdc_clean_and_disconnect(void);
 bool check_usb_boot_window(void);
 
@@ -102,6 +103,64 @@ int main(void)
 
   if(image_size == 0U || image_size > 0xF0000U){
     Error_Handler();
+  }
+
+  uint32_t processed = 0U;
+  uint8_t block[BLOCK_SIZE];
+  uint8_t length;
+
+  if(!CDC_BeginFirmwareReceive(image_size)){
+    Error_Handler();
+  }
+
+  send_response();
+
+  while(processed < image_size){
+    uint32_t delay_start = HAL_GetTick();
+    int8_t status;
+
+    do{
+      status = CDC_TakeBlock(block, &length);
+
+      if(status < 0 || (HAL_GetTick() - delay_start) > 5000U){
+        Error_Handler();
+      }
+    } while(status == 0);
+
+    if(length == 0U || length > 8U || length > image_size - processed ||
+       (length < 8U && length != image_size - processed)){
+      Error_Handler();
+    }
+
+    uint64_t doubleword = 0U;
+    for(uint8_t i = 0; i < 8U; i++){
+      uint8_t value = (i <length) ? block[i] : 0xFFU;
+      doubleword |= (uint64_t)value << (i * 8U);
+    }
+
+    uint32_t flash_address = 0x08010000U + processed;
+
+    if(HAL_FLASH_Unlock() != HAL_OK){
+      Error_Handler();
+    }
+
+    HAL_StatusTypeDef program_status = 
+      HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD, flash_address, doubleword);
+    HAL_StatusTypeDef lock_status = HAL_FLASH_Lock();
+
+    if(program_status != HAL_OK || lock_status != HAL_OK){
+      Error_Handler();
+    }
+
+    processed += length;
+
+    if(processed < image_size){
+      if(!CDC_AllowNextBlock()){
+        Error_Handler();
+      }
+    }
+
+    send_response();
   }
 
   while (1)
@@ -327,6 +386,24 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
   usb_cdc_clean_and_disconnect();
   return true;
 
+}
+
+static void send_response(void)
+{
+  if(CDC_ReceiveError() || CDC_SendACK() != USBD_OK){
+    Error_Handler();
+  }
+
+  uint32_t start = HAL_GetTick();
+  while(!CDC_ACKComplete()){
+    if(CDC_ReceiveError() || (HAL_GetTick() - start) >= 1000U){
+      Error_Handler();
+    }
+  }
+
+  if(CDC_ReceiveError()){
+    Error_Handler();
+  }
 }
 
 /* USER CODE END 4 */
