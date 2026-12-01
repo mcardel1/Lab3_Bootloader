@@ -60,7 +60,6 @@ static void MX_LPUART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void usb_cdc_clean_and_disconnect(void);
 bool check_usb_boot_window(void);
-void run_usb_dfu_state_machine(void);
 
 /* USER CODE END PFP */
 
@@ -87,12 +86,9 @@ int main(void)
      or a flag left behind by the application, are both reasonable options. */
 
   if(check_usb_boot_window()){
-    run_usb_dfu_state_machine();
     usb_cdc_clean_and_disconnect();
     NVIC_SystemReset();
   }
-
-     
 
   while (1)
   {
@@ -103,6 +99,8 @@ int main(void)
        (for example, a shared buffer and a flag), or do your flash
        programming directly from within that callback instead. Either way,
        figure out how you'll recognize when the full image has arrived. */
+
+    
 
 
     /* TODO (Requirement 2): Once you have erased the application's flash
@@ -287,20 +285,25 @@ void usb_cdc_clean_and_disconnect(void){
 bool check_usb_boot_window(void){
   uint32_t current_time = HAL_GetTick();
 
-  MX_USB_DEVICE_Init();
-
   while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){
-    if(HAL_GetTick() - current_time > USB_BOOT_WINDOW_MS){
+    if((HAL_GetTick() - current_time) >= ENUM_TIMEOUT_MS){
+      usb_cdc_clean_and_disconnect();
       return false;
     }
   }
   
   uint32_t sync_time = HAL_GetTick();
-  while((HAL_GetTick() - sync_time) < SYNC_TIME_MS){
-    if(usb_sync_detected){
-      uint8_t ack[] = {0xAC, 0x4B};
-      CDC_Transmit_FS(ack, sizeof(ack));
-      return true;
+  uint32_t rx_shift_reg = 0;
+  uint8_t byte;
+
+  while((HAL_GetTick() - sync_time) < SYNC_TIMEOUT_MS){
+    if(CDC_Receive_FS(&byte, 1) == USBD_OK){
+      rx_shift_reg = (rx_shift_reg << 8) | byte;
+      if(rx_shift_reg == SYNC_MAGIC){
+        uint8_t ack[] = {0xAC, 0x4B};
+        CDC_Transmit_FS(ack, sizeof(ack));
+        return true;
+      }
     }
   }
 
