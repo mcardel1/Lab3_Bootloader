@@ -114,7 +114,7 @@ int main(void)
        programming directly from within that callback instead. Either way,
        figure out how you'll recognize when the full image has arrived. */
 
-
+    
 
     /* TODO (Requirement 2): Once you have erased the application's flash
        region and accumulated a full aligned double word of incoming bytes,

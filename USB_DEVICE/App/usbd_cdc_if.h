@@ -52,6 +52,7 @@
 #define APP_RX_DATA_SIZE  2048
 #define APP_TX_DATA_SIZE  2048
 /* USER CODE BEGIN EXPORTED_DEFINES */
+#define BLOCK_SIZE 8U
 
 /* USER CODE END EXPORTED_DEFINES */
 
@@ -114,6 +115,10 @@ uint8_t CDC_CheckSync(void);
 uint8_t CDC_SendACK(void);
 uint8_t CDC_ACKComplete(void);
 uint8_t CDC_GetFirmwareSize(uint32_t *size);
+uint8_t CDC_BeginFirmwareReceive(uint32_t size);
+int8_t CDC_TakeBlock(uint8_t *destination, uint8_t *length);
+uint8_t CDC_AllowNextBlock(void);
+uint8_t CDC_ReceiveError(void);
 
 /* USER CODE END EXPORTED_FUNCTIONS */
 

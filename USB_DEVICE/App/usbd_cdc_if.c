@@ -34,10 +34,18 @@
 static uint32_t sync_shift;
 static volatile uint32_t sync_seen;
 static volatile uint32_t firmware_size;
+static volatile uint32_t bytes_received;
+static volatile uint32_t expected_size;
 static uint8_t ack_buffer[] = {0xAC, 0x4B};
 static volatile uint8_t ack_complete;
 static volatile uint8_t size_ready;
 static uint8_t size_bytes_recieved;
+static volatile uint8_t block_buffer[BLOCK_SIZE];
+static volatile uint8_t block_count;
+static volatile uint8_t block_ready;
+static volatile uint8_t receive_enabled;
+static volatile uint8_t receive_error;
+
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -140,6 +148,10 @@ uint8_t CDC_CheckSync(void);
 uint8_t CDC_SendACK(void);
 uint8_t CDC_ACKComplete(void);
 uint8_t CDC_GetFirmwareSize(uint32_t *size);
+uint8_t CDC_BeginFirmwareReceive(uint32_t size);
+int8_t CDC_TakeBlock(uint8_t *destination, uint8_t *length);
+uint8_t CDC_AllowNextBlock(void);
+uint8_t CDC_ReceiveError(void);
 
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
@@ -273,18 +285,30 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-  for(uint32_t i = 0; i < *Len; i++){ // Shift in each received byte to check for sync magic
-    if(!sync_seen){
+  for(uint32_t i = 0; i < *Len; i++){ // Process each received byte
+    if(!sync_seen){ // If sync magic has not been seen yet, shift in bytes to check for it
       sync_shift = (sync_shift << 8) | Buf[i];
       if(sync_shift == SYNC_MAGIC){
         sync_seen = 1U;
       }
-    } else if(size_bytes_recieved < 4U){
+    } else if(size_bytes_recieved < 4U){ // Accumulate the firmware size bytes
       firmware_size |= ((uint32_t)Buf[i] << (8U * size_bytes_recieved));
       size_bytes_recieved++;
 
       if(size_bytes_recieved == 4U){
         size_ready = 1U;
+      }
+    }
+    else{
+      if(!receive_enabled || block_ready || bytes_received >= expected_size){
+        receive_error = 1U;
+      } else{
+        block_buffer[block_count++] = Buf[i];
+        bytes_received++;
+
+        if(block_count == BLOCK_SIZE || bytes_received == expected_size){
+          block_ready = 1U;
+        }
       }
     }
   }
@@ -381,6 +405,69 @@ uint8_t CDC_GetFirmwareSize(uint32_t *size)
   return 1U;
 }
 
+uint8_t CDC_BeginFirmwareReceive(uint32_t size)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+
+  uint8_t ok = 0U;
+  if(!receive_error && size != 0U){
+    expected_size = size;
+    bytes_received = 0U;
+    block_count = 0U;
+    block_ready = 0U;
+    receive_enabled = 1U;
+    ok = 1U;
+  }
+
+  __set_PRIMASK(primask);
+  return ok;
+}
+
+/* Returns -1 on error, 0 if no block is ready, or 1 on success. */
+int8_t CDC_TakeBlock(uint8_t *destination, uint8_t *length)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+
+  int8_t result = 0;
+  if(receive_error){
+    result = -1;
+  } else if(block_ready){
+    *length = block_count;
+    for(uint8_t i = 0; i < block_count; i++){
+      destination[i] = block_buffer[i];
+    }
+
+    receive_enabled = 0U;
+    block_count = 0U;
+    block_ready = 0U;
+    result = 1;
+  }
+
+  __set_PRIMASK(primask);
+  return result;
+}
+
+uint8_t CDC_AllowNextBlock(void)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+
+  uint8_t ok = 0U;
+  if(!receive_error && bytes_received < expected_size){
+    receive_enabled = 1U;
+    ok = 1U;
+  }
+
+  __set_PRIMASK(primask);
+  return ok;
+}
+
+uint8_t CDC_ReceiveError(void)
+{
+  return receive_error;
+}
 
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
