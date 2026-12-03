@@ -35,7 +35,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define ENUM_TIMEOUT_MS 1200U
-#define SYNC_TIMEOUT_MS 500U
+#define SYNC_TIMEOUT_MS 2000U
 #define SYNC_MAGIC 0xA5A5A5A5U
 
 /* USER CODE END PD */
