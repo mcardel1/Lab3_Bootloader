@@ -60,8 +60,10 @@ static void MX_LPUART1_UART_Init(void);
 
 /* USER CODE BEGIN PFP */
 static void send_response(void);
+static bool erase_application_pages(uint32_t size);
 void usb_cdc_clean_and_disconnect(void);
 bool check_usb_boot_window(void);
+
 
 /* USER CODE END PFP */
 
@@ -102,6 +104,10 @@ int main(void)
   }
 
   if(image_size == 0U || image_size > 0xF0000U){
+    Error_Handler();
+  }
+
+  if (!erase_application_pages(image_size)) {
     Error_Handler();
   }
 
@@ -406,6 +412,51 @@ static void send_response(void)
   }
 }
 
+static bool erase_application_pages(uint32_t size)
+{
+  const uint32_t page_size = 0x800U;
+  const uint32_t first_page = 32U;
+  const uint32_t pages_in_bank = 256U;
+  const uint32_t max_size = 0xF0000U;
+
+  
+  if (size == 0U || size > max_size ||
+      *(const volatile uint16_t *)FLASH_SIZE_DATA_REGISTER != 1024U ||
+      (SYSCFG->MEMRMP & SYSCFG_MEMRMP_FB_MODE) != 0U) {
+    return false;
+  }
+
+  uint32_t pages = (size + page_size - 1U) / page_size;
+  uint32_t bank1_pages = pages;
+
+  if (bank1_pages > pages_in_bank - first_page) {
+    bank1_pages = pages_in_bank - first_page;
+  }
+
+  FLASH_EraseInitTypeDef erase = {0};
+  uint32_t page_error = 0U;
+
+  if (HAL_FLASH_Unlock() != HAL_OK) {
+    return false;
+  }
+
+  erase.TypeErase = FLASH_TYPEERASE_PAGES;
+  erase.Banks = FLASH_BANK_1;
+  erase.Page = first_page;
+  erase.NbPages = bank1_pages;
+
+  HAL_StatusTypeDef status = HAL_FLASHEx_Erase(&erase, &page_error);
+
+  if (status == HAL_OK && pages > bank1_pages) {
+    erase.Banks = FLASH_BANK_2;
+    erase.Page = 0U;
+    erase.NbPages = pages - bank1_pages;
+    status = HAL_FLASHEx_Erase(&erase, &page_error);
+  }
+
+  HAL_StatusTypeDef lock_status = HAL_FLASH_Lock();
+  return status == HAL_OK && lock_status == HAL_OK;
+}
 /* USER CODE END 4 */
 
 /**
