@@ -64,6 +64,7 @@ static void MX_LPUART1_UART_Init(void);
 static void send_response(void);
 static bool erase_application_pages(uint32_t size);
 static void check_application_request(void);
+static void jump_to_application(void) __attribute__((noreturn));
 void usb_cdc_clean_and_disconnect(void);
 bool check_usb_boot_window(void);
 
@@ -91,7 +92,7 @@ int main(void)
   check_application_request();
 
   if(check_usb_boot_window()){
-    goto wait_for_button;
+    jump_to_application();
   }
 
   uint32_t image_size;
@@ -174,11 +175,7 @@ int main(void)
     send_response();
   }
 
-wait_for_button:
-  while (1)
-  {
-    check_application_request();
-  }
+  jump_to_application();
 }
 
 /**
@@ -426,10 +423,13 @@ static void branch_to_application(uint32_t stack_pointer __attribute__((unused))
 
 static void check_application_request(void) // Check if application has been requested and branch if so
 {
-  if(!application_requested){
-    return;
+  if(application_requested){
+    jump_to_application();
   }
+}
 
+static void jump_to_application(void)
+{
   const uint32_t app_address = 0x08010000U;
   uint32_t stack_pointer = *(const volatile uint32_t *)app_address;
   uint32_t reset_handler = *(const volatile uint32_t *)(app_address + 4U);
