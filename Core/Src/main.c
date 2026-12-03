@@ -50,6 +50,8 @@ UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
 extern USBD_HandleTypeDef hUsbDeviceFS;
+static volatile bool application_requested;
+static bool usb_device_started;
 
 /* USER CODE END PV */
 
@@ -61,6 +63,7 @@ static void MX_LPUART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 static void send_response(void);
 static bool erase_application_pages(uint32_t size);
+static void check_application_request(void);
 void usb_cdc_clean_and_disconnect(void);
 bool check_usb_boot_window(void);
 
@@ -84,25 +87,24 @@ int main(void)
   CDC_ResetSync();
   MX_USB_DEVICE_Init();   /* Starts USB enumeration - your laptop will show a new
                               virtual COM port once this call returns. */
+  usb_device_started = true;
+  check_application_request();
 
-  /* TODO (Requirement 1): Decide here how the bootloader knows a new firmware
-     image is about to arrive, versus just sitting idle until the user button
-     is pressed (Requirement 4). A timeout window measured from this point,
-     or a flag left behind by the application, are both reasonable options. */
-
-  if(check_usb_boot_window()){ // If the USB boot window has expired, reset the system
-    NVIC_SystemReset();
+  if(check_usb_boot_window()){
+    goto wait_for_button;
   }
 
   uint32_t image_size;
   uint32_t size_start = HAL_GetTick();
 
   while(!CDC_GetFirmwareSize(&image_size)){
+    check_application_request();
     if((HAL_GetTick() - size_start) > 5000U){
       Error_Handler();
     }
   }
 
+  check_application_request();
   if(image_size == 0U || image_size > 0xF0000U){
     Error_Handler();
   }
@@ -122,10 +124,12 @@ int main(void)
   send_response();
 
   while(processed < image_size){
+    check_application_request();
     uint32_t delay_start = HAL_GetTick();
     int8_t status;
 
     do{
+      check_application_request();
       status = CDC_TakeBlock(block, &length);
 
       if(status < 0 || (HAL_GetTick() - delay_start) > 5000U){
@@ -154,6 +158,7 @@ int main(void)
       HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD, flash_address, doubleword);
     HAL_StatusTypeDef lock_status = HAL_FLASH_Lock();
 
+    check_application_request();
     if(program_status != HAL_OK || lock_status != HAL_OK){
       Error_Handler();
     }
@@ -169,29 +174,10 @@ int main(void)
     send_response();
   }
 
+wait_for_button:
   while (1)
   {
-    /* TODO (Requirement 1, continued): Incoming USB bytes do not show up here
-       automatically - they arrive in CDC_Receive_FS(), inside
-       USB_DEVICE/App/usbd_cdc_if.c, which CubeMX already generated for you.
-       You will need a way to get bytes from that callback into this loop
-       (for example, a shared buffer and a flag), or do your flash
-       programming directly from within that callback instead. Either way,
-       figure out how you'll recognize when the full image has arrived. */
-
-    
-
-    /* TODO (Requirement 2): Once you have erased the application's flash
-       region and accumulated a full aligned double word of incoming bytes,
-       unlock the flash controller and program that double word starting at
-       0x08010000. Repeat until the entire image has been written, then lock
-       the flash controller again. */
-
-    /* TODO (Requirement 4): Check whether the User button (B1_Pin on GPIOC)
-       is pressed. If it is, relocate the vector table with SCB->VTOR, reset
-       the stack pointer using the application's initial MSP value, and
-       branch to the application's reset handler at 0x08010000 - this does
-       not require a completed firmware transfer first. */
+    check_application_request();
   }
 }
 
@@ -342,7 +328,8 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
-
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
   /* USER CODE END MX_GPIO_Init_2 */
 }
 
@@ -350,6 +337,7 @@ static void MX_GPIO_Init(void)
 void usb_cdc_clean_and_disconnect(void) // Cleans up and disconnects the USB CDC interface
 {
   USBD_DeInit(&hUsbDeviceFS);
+  usb_device_started = false;
 
   HAL_Delay(50);
 
@@ -364,6 +352,7 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
   uint32_t current_time = HAL_GetTick();
 
   while(hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED){ // Wait for USB device to be configured
+    check_application_request();
     if((HAL_GetTick() - current_time) >= ENUM_TIMEOUT_MS){
       usb_cdc_clean_and_disconnect();
       return true;
@@ -373,6 +362,7 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
   uint32_t sync_time = HAL_GetTick();
 
   while((HAL_GetTick() - sync_time) < SYNC_TIMEOUT_MS){ // Wait for sync magic within timeout
+    check_application_request();
     if(CDC_CheckSync()){ 
       if(CDC_SendACK() != USBD_OK){
         Error_Handler();
@@ -380,6 +370,7 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
 
       uint32_t ack_start = HAL_GetTick();
       while(!CDC_ACKComplete()){
+        check_application_request();
         if((HAL_GetTick() - ack_start) >= 1000U){
           Error_Handler();
         }
@@ -396,12 +387,14 @@ bool check_usb_boot_window(void) // Checks if the USB boot window is active and 
 
 static void send_response(void)
 {
+  check_application_request();
   if(CDC_ReceiveError() || CDC_SendACK() != USBD_OK){
     Error_Handler();
   }
 
   uint32_t start = HAL_GetTick();
   while(!CDC_ACKComplete()){
+    check_application_request();
     if(CDC_ReceiveError() || (HAL_GetTick() - start) >= 1000U){
       Error_Handler();
     }
@@ -410,6 +403,70 @@ static void send_response(void)
   if(CDC_ReceiveError()){
     Error_Handler();
   }
+  check_application_request();
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if(GPIO_Pin == B1_Pin){
+    application_requested = true;
+  }
+}
+
+__attribute__((naked, noreturn))
+static void branch_to_application(uint32_t stack_pointer __attribute__((unused)),
+                                  uint32_t reset_handler __attribute__((unused)))
+{
+  __asm volatile (
+    "msr msp, r0\n"
+    "cpsie i\n"
+    "bx r1\n"
+  );
+}
+
+static void check_application_request(void) // Check if application has been requested and branch if so
+{
+  if(!application_requested){
+    return;
+  }
+
+  const uint32_t app_address = 0x08010000U;
+  uint32_t stack_pointer = *(const volatile uint32_t *)app_address;
+  uint32_t reset_handler = *(const volatile uint32_t *)(app_address + 4U);
+  uint32_t reset_address = reset_handler & ~1U;
+
+  if(stack_pointer <= 0x20000000U || stack_pointer > 0x20040000U ||
+      (stack_pointer & 7U) != 0U || (reset_handler & 1U) == 0U ||
+      reset_address < app_address || reset_address >= 0x08100000U){
+    Error_Handler();
+  }
+
+  if(HAL_FLASH_Lock() != HAL_OK){
+    Error_Handler();
+  }
+  if(usb_device_started){
+    usb_cdc_clean_and_disconnect();
+  }
+  if(HAL_RCC_DeInit() != HAL_OK || HAL_DeInit() != HAL_OK){
+    Error_Handler();
+  }
+
+  __disable_irq();
+  SysTick->CTRL = 0U;
+  SysTick->LOAD = 0U;
+  SysTick->VAL = 0U;
+
+  for(uint32_t i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++){
+    NVIC->ICER[i] = 0xFFFFFFFFU;
+    NVIC->ICPR[i] = 0xFFFFFFFFU;
+  }
+  SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+  SCB->VTOR = app_address;
+  __DSB();
+  __ISB();
+  __set_CONTROL(0U);
+  __ISB();
+  branch_to_application(stack_pointer, reset_handler);
 }
 
 static bool erase_application_pages(uint32_t size)
@@ -427,31 +484,28 @@ static bool erase_application_pages(uint32_t size)
   }
 
   uint32_t pages = (size + page_size - 1U) / page_size;
-  uint32_t bank1_pages = pages;
-
-  if (bank1_pages > pages_in_bank - first_page) {
-    bank1_pages = pages_in_bank - first_page;
-  }
-
   FLASH_EraseInitTypeDef erase = {0};
   uint32_t page_error = 0U;
 
-  if (HAL_FLASH_Unlock() != HAL_OK) {
+  check_application_request();
+  if(HAL_FLASH_Unlock() != HAL_OK){
     return false;
   }
 
   erase.TypeErase = FLASH_TYPEERASE_PAGES;
-  erase.Banks = FLASH_BANK_1;
-  erase.Page = first_page;
-  erase.NbPages = bank1_pages;
-
-  HAL_StatusTypeDef status = HAL_FLASHEx_Erase(&erase, &page_error);
-
-  if (status == HAL_OK && pages > bank1_pages) {
-    erase.Banks = FLASH_BANK_2;
-    erase.Page = 0U;
-    erase.NbPages = pages - bank1_pages;
+  erase.NbPages = 1U;
+  HAL_StatusTypeDef status = HAL_OK;
+  for(uint32_t i = 0U; i < pages; i++){
+    uint32_t page = first_page + i;
+    erase.Banks = (page < pages_in_bank) ? FLASH_BANK_1 : FLASH_BANK_2;
+    erase.Page = page % pages_in_bank;
     status = HAL_FLASHEx_Erase(&erase, &page_error);
+    if(application_requested){
+      check_application_request();
+    }
+    if(status != HAL_OK){
+      break;
+    }
   }
 
   HAL_StatusTypeDef lock_status = HAL_FLASH_Lock();
