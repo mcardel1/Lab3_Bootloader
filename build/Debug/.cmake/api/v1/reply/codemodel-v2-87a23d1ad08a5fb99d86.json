@@ -29,7 +29,8 @@
 					"source" : ".",
 					"targetIndexes" : 
 					[
-						0
+						0,
+						1
 					]
 				},
 				{
@@ -48,8 +49,8 @@
 					"source" : "cmake/stm32cubemx",
 					"targetIndexes" : 
 					[
-						1,
-						2
+						2,
+						3
 					]
 				}
 			],
@@ -71,7 +72,8 @@
 					[
 						0,
 						1,
-						2
+						2,
+						3
 					]
 				}
 			],
@@ -80,21 +82,28 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "Lab3_Application::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-Lab3_Application-Debug-7ec0e638a9bd2379c586.json",
+					"jsonFile" : "target-Lab3_Application-Debug-24d0b1adfb0fc95cf9d6.json",
 					"name" : "Lab3_Application",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "Lab3_Application_bin::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-Lab3_Application_bin-Debug-72fccd65b3596dd7ee29.json",
+					"name" : "Lab3_Application_bin",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 1,
 					"id" : "STM32_Drivers::@768a070a0fe75716b479",
-					"jsonFile" : "target-STM32_Drivers-Debug-c47c556c7b3b8ca8d3f4.json",
+					"jsonFile" : "target-STM32_Drivers-Debug-b63f77942805f4e6f52e.json",
 					"name" : "STM32_Drivers",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 1,
 					"id" : "USB_Host_Library::@768a070a0fe75716b479",
-					"jsonFile" : "target-USB_Host_Library-Debug-19bce4914777e1cae55a.json",
+					"jsonFile" : "target-USB_Host_Library-Debug-28432bdadb931dc6d884.json",
 					"name" : "USB_Host_Library",
 					"projectIndex" : 0
 				}

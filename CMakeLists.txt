@@ -66,3 +66,11 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
+
+add_custom_target(${CMAKE_PROJECT_NAME}_bin ALL
+    COMMAND "${CMAKE_OBJCOPY}" -O binary
+        "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+        "$<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${CMAKE_PROJECT_NAME}.bin"
+    DEPENDS ${CMAKE_PROJECT_NAME}
+    VERBATIM
+)
