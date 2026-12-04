@@ -1,5 +1,9 @@
 # USB CDC Bootloader (STM32L496)
 
+## Relevant Links
+	GitHub Repo: https://github.com/mcardel1/Lab3_Bootloader
+	Youtube Walk-thought: https://youtu.be/C3Z6bz_mmSI
+
 ## Memory layout
 
 | Region      | Start        | Size   |
